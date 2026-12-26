@@ -126,13 +126,7 @@ export const chatglmApiModelKeys = [
   'chatglm4Long',
 ]
 export const githubThirdPartyApiModelKeys = ['waylaidwandererApi']
-export const moonshotApiModelKeys = [
-  'moonshot_k2_5',
-  'moonshot_kimi_latest',
-  'moonshot_v1_8k',
-  'moonshot_v1_32k',
-  'moonshot_v1_128k',
-]
+export const moonshotApiModelKeys = ['moonshot_k3']
 export const mistralApiModelKeys = [
   'mistralMediumLatest',
   'mistralSmallLatest',
@@ -500,26 +494,9 @@ export const Models = {
   azureOpenAi: { value: '', desc: 'Azure OpenAI' },
   waylaidwandererApi: { value: '', desc: 'Waylaidwanderer API (Github)' },
 
-  moonshot_k2_5: {
-    value: 'kimi-k2.5',
-    desc: 'Kimi.Moonshot (Kimi K2.5)',
-  },
-
-  moonshot_kimi_latest: {
-    value: 'kimi-latest',
-    desc: 'Kimi.Moonshot (kimi-latest)',
-  },
-  moonshot_v1_8k: {
-    value: 'moonshot-v1-8k',
-    desc: 'Kimi.Moonshot (8k)',
-  },
-  moonshot_v1_32k: {
-    value: 'moonshot-v1-32k',
-    desc: 'Kimi.Moonshot (32k)',
-  },
-  moonshot_v1_128k: {
-    value: 'moonshot-v1-128k',
-    desc: 'Kimi.Moonshot (128k)',
+  moonshot_k3: {
+    value: 'kimi-k3',
+    desc: 'Kimi.Moonshot (Kimi K3)',
   },
 
   nvidiaNim_nemotron_3_super: {
@@ -1804,6 +1781,20 @@ function migrateUserConfig(options) {
     normalizeText(providerSecrets['legacy-custom-default'])
   const hasOwnProviderSecret = (providerId) =>
     Object.prototype.hasOwnProperty.call(providerSecrets, providerId)
+  const moonshotProviderId = API_MODE_GROUP_TO_PROVIDER_ID.moonshotApiModelKeys
+  if (moonshotProviderId && !normalizeText(providerSecrets[moonshotProviderId])) {
+    const activeKimiModeWithKey = customApiModes.find(
+      (apiMode) =>
+        apiMode &&
+        apiMode.groupName === 'moonshotApiModelKeys' &&
+        apiMode.active !== false &&
+        normalizeText(apiMode.apiKey),
+    )
+    if (activeKimiModeWithKey) {
+      providerSecrets[moonshotProviderId] = normalizeText(activeKimiModeWithKey.apiKey)
+      dirty = true
+    }
+  }
   const backfillLegacyCustomUrlProviderSecret = (providerId) => {
     const normalizedProviderId = normalizeText(providerId)
     const legacyCustomProviderSecret = getLegacyCustomProviderSecret()
@@ -1858,7 +1849,7 @@ function migrateUserConfig(options) {
     }
     return !providerSecret
   }
-  const materializeCustomProviderForMode = (targetProviderId, preferredName) => {
+  const materializeCustomProviderForMode = (targetProviderId, preferredName, explicitUrl = '') => {
     customProviderCounter += 1
     const sourceProvider = customOpenAIProviders.find((item) => item.id === targetProviderId)
     const providerName =
@@ -1894,7 +1885,9 @@ function migrateUserConfig(options) {
           chatCompletionsPath: '/v1/chat/completions',
           completionsPath: '/v1/completions',
           chatCompletionsUrl:
-            normalizeText(migrated.customModelApiUrl) || defaultConfig.customModelApiUrl,
+            explicitUrl ||
+            normalizeText(migrated.customModelApiUrl) ||
+            defaultConfig.customModelApiUrl,
           completionsUrl: '',
           enabled: true,
           allowLegacyResponseField: true,
@@ -1905,10 +1898,52 @@ function migrateUserConfig(options) {
     dirty = true
     return providerId
   }
+  // Do not allocate an ID that a later row or the current selection already references.
+  for (const mode of [...customApiModes, migrated.apiMode]) {
+    const id = normalizeProviderId(mode?.providerId)
+    if (id) providerIdSet.add(id)
+  }
+  // A proxy with a stale built-in ID needs its own endpoint. Never select
+  // a different account just because its URL or display name matches.
+  const reconcileMoonshotProxy = (mode) => {
+    if (normalizeProviderId(mode.providerId) !== moonshotProviderId) return false
+    const url = normalizeEndpointUrlForCompare(mode.customUrl)
+    const key = normalizeText(mode.apiKey)
+    const matches = url
+      ? customOpenAIProviders.filter((p) => getProviderChatCompletionsUrlForCompare(p) === url)
+      : []
+    // The first enabled exact match gives both the row and selection a stable ID.
+    const exact = matches.find(
+      (p) => p.enabled !== false && normalizeText(providerSecrets[p.id]) === key,
+    )
+    if (!url || (!exact && matches.some((p) => p.enabled === false))) {
+      // Never put an unbound key on a session, or re-enable a blocked URL.
+      if (!mode.apiKey) return false
+      mode.apiKey = ''
+      return true
+    }
+    if (exact) {
+      mode.providerId = exact.id
+    } else {
+      // Do not overwrite a different account or inherit the global custom key.
+      for (const id of Object.keys(providerSecrets)) providerIdSet.add(id)
+      mode.providerId = materializeCustomProviderForMode(
+        'legacy-custom-default',
+        mode.customName,
+        normalizeText(mode.customUrl),
+      )
+      providerSecrets[mode.providerId] = key
+    }
+    addLegacyProviderId(mode, moonshotProviderId)
+    mode.apiKey = ''
+    mode.customUrl = ''
+    return true
+  }
   const promoteCustomModeApiKeyToProvider = (apiMode, apiModeKey) => {
     const targetProviderId = normalizeProviderId(apiMode.providerId) || 'legacy-custom-default'
     const targetsUnresolvedReservedBuiltin =
-      NEWLY_RESERVED_BUILTIN_PROVIDER_IDS.has(targetProviderId) &&
+      (targetProviderId === moonshotProviderId ||
+        NEWLY_RESERVED_BUILTIN_PROVIDER_IDS.has(targetProviderId)) &&
       !customOpenAIProviders.some((provider) => provider.id === targetProviderId)
     if (targetsUnresolvedReservedBuiltin) return ''
 
@@ -1973,6 +2008,7 @@ function migrateUserConfig(options) {
       customApiModesDirty = true
     }
 
+    if (reconcileMoonshotProxy(apiMode)) customApiModesDirty = true
     if (!normalizeText(apiMode.providerId)) {
       const customUrl = normalizeText(apiMode.customUrl)
       const normalizedCustomUrl = normalizeEndpointUrlForCompare(customUrl)
@@ -2124,6 +2160,7 @@ function migrateUserConfig(options) {
       }
     }
 
+    if (selectedIsCustom && reconcileMoonshotProxy(selectedApiMode)) selectedApiModeDirty = true
     if (selectedIsCustom && !normalizeText(selectedApiMode.providerId)) {
       const customUrl = normalizeText(selectedApiMode.customUrl)
       const normalizedCustomUrl = normalizeEndpointUrlForCompare(customUrl)

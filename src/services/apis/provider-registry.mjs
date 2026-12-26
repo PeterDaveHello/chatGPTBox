@@ -770,6 +770,14 @@ export function resolveOpenAICompatibleRequest(config, session) {
         resolvedProviderId = provider.id
       }
     }
+    // A stale Moonshot ID on a custom session is not a provider binding.
+    // Require its original URL and reject disabled or ambiguous owners.
+    if (normalizedProviderId === 'moonshot' && !providerIdCandidates.length) {
+      if (hasDisabledCustomProviderMatchByLegacySessionUrl(customProviders, session)) return null
+      provider = resolveCustomProviderByLegacySessionUrl(customProviders, config, session)
+      if (!provider) return null
+      resolvedProviderId = provider.id
+    }
     const recoveryProviders =
       providerIdCandidates.length > 0 ? providerIdCandidates : customProviders
     const hasDisabledRecoveryProviderMatchByUrl = hasDisabledCustomProviderMatchByLegacySessionUrl(

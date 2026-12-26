@@ -34,7 +34,12 @@ export const LEGACY_MODEL_KEY_MIGRATIONS = {
   chatglmEmohaa: 'chatglm5',
   chatglmCharGLM3: 'chatglm5',
 
-  moonshot_k2: 'moonshot_k2_5',
+  moonshot_k2: 'moonshot_k3',
+  moonshot_k2_5: 'moonshot_k3',
+  moonshot_kimi_latest: 'moonshot_k3',
+  moonshot_v1_8k: 'moonshot_k3',
+  moonshot_v1_32k: 'moonshot_k3',
+  moonshot_v1_128k: 'moonshot_k3',
 
   openRouter_anthropic_claude_sonnet4: 'openRouter_anthropic_claude_sonnet4_6',
   openRouter_anthropic_claude_3_7_sonnet: 'openRouter_anthropic_claude_sonnet4_6',
@@ -69,7 +74,7 @@ const MODEL_KEY_GROUP_OVERRIDES = {
   chatglm4Long: 'chatglmApiModelKeys',
   chatglm5: 'chatglmApiModelKeys',
 
-  moonshot_k2_5: 'moonshotApiModelKeys',
+  moonshot_k3: 'moonshotApiModelKeys',
 
   openRouter_anthropic_claude_sonnet4_6: 'openRouterApiModelKeys',
   openRouter_deepseek_v4_flash: 'openRouterApiModelKeys',
@@ -82,6 +87,33 @@ const MODEL_KEY_GROUP_OVERRIDES = {
   aiml_openai_gpt_5_1: 'aimlModelKeys',
   aiml_deepseek_v4_flash: 'aimlModelKeys',
   aiml_moonshot_kimi_k2_5: 'aimlModelKeys',
+}
+
+// Only a direct Moonshot row may contribute a key to the shared account.
+// An obsolete item on another service must never change that service.
+function normalizeMoonshotMode(mode) {
+  const migrated = LEGACY_MODEL_KEY_MIGRATIONS[mode.itemName] === 'moonshot_k3'
+  if (!migrated && mode.itemName !== 'moonshot_k3' && mode.groupName !== 'moonshotApiModelKeys')
+    return mode
+  if (mode.groupName && mode.groupName !== 'moonshotApiModelKeys') return mode
+  const provider = String(mode.providerId || '')
+    .trim()
+    .toLowerCase()
+  const url = String(mode.customUrl || '')
+    .trim()
+    .replace(/\/+$/, '')
+  const direct =
+    (!provider || provider === 'moonshot') &&
+    (!url || url === 'https://api.moonshot.cn/v1/chat/completions')
+  const hiddenName = !mode.isCustom && mode.customName
+  if (!mode.providerId && !mode.customUrl && !hiddenName) return mode
+  return {
+    ...mode,
+    providerId: '',
+    customUrl: '',
+    apiKey: direct ? mode.apiKey : '',
+    ...(hiddenName ? { customName: '' } : {}),
+  }
 }
 
 function normalizeLegacyGroupName(groupName) {
@@ -100,6 +132,18 @@ export function getCanonicalModelKeyGroupName(modelKey, fallbackGroupName = '') 
 
 export function canonicalizeApiMode(apiMode) {
   if (!apiMode || typeof apiMode !== 'object') return apiMode
+  if (
+    apiMode.groupName &&
+    apiMode.groupName !== 'moonshotApiModelKeys' &&
+    canonicalizeModelKey(apiMode.itemName) === 'moonshot_k3'
+  ) {
+    if (apiMode.groupName === 'customApiModelKeys') return { ...apiMode, itemName: 'customModel' }
+    if (apiMode.groupName === 'ollamaApiModelKeys') return { ...apiMode, itemName: 'ollamaModel' }
+    if (apiMode.groupName === 'azureOpenAiApiModelKeys')
+      return { ...apiMode, itemName: 'azureOpenAi' }
+    return apiMode
+  }
+  apiMode = normalizeMoonshotMode(apiMode)
 
   const canonicalItemName = canonicalizeModelKey(apiMode.itemName)
   const canonicalGroupName = getCanonicalModelKeyGroupName(canonicalItemName, apiMode.groupName)

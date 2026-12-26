@@ -257,8 +257,8 @@ test('isUsingClaudeApiModel accepts exported Claude API model keys', () => {
 })
 
 test('isUsingMoonshotApiModel detects moonshot API models', () => {
-  assert.equal(isUsingMoonshotApiModel({ modelName: 'moonshot_v1_8k' }), true)
-  assert.equal(isUsingMoonshotApiModel({ modelName: 'moonshot_k2_5' }), true)
+  assert.equal(isUsingMoonshotApiModel({ modelName: 'moonshot_v1_8k' }), false)
+  assert.equal(isUsingMoonshotApiModel({ modelName: 'moonshot_k3' }), true)
   assert.equal(isUsingMoonshotApiModel({ modelName: 'moonshotWebFree' }), false)
 })
 

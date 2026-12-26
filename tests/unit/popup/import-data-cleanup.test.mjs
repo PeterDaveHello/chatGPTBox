@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import Browser from 'webextension-polyfill'
+import { canonicalizeModelKey } from '../../../src/config/model-key-migrations.mjs'
 import { defaultApiModeIds, defaultConfig, getUserConfig } from '../../../src/config/index.mjs'
 import {
   importDataIntoStorage,
@@ -158,8 +159,9 @@ test('prepareImportData migrates legacy model keys in imported config and sessio
     ],
   })
 
-  assert.equal(normalizedData.modelName, 'chatgptFree4oMini')
-  assert.deepEqual(normalizedData.activeApiModes, ['chatgptFree4oMini', 'moonshot_k2_5'])
+  const chatModel = canonicalizeModelKey('chatgptFree4o')
+  assert.equal(normalizedData.modelName, chatModel)
+  assert.deepEqual(normalizedData.activeApiModes, [chatModel, canonicalizeModelKey('moonshot_k2')])
   assert.equal(normalizedData.knownApiModeDefaultIds, null)
   assert.equal(normalizedData.apiMode.itemName, 'openRouter_deepseek_v4_flash')
   assert.equal(normalizedData.customApiModes[0].groupName, 'aimlModelKeys')

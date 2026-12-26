@@ -55,10 +55,11 @@ const adapters = [
   },
   {
     name: 'moonshot-api',
-    apiMode: { groupName: 'moonshotApiModelKeys', itemName: 'moonshot_kimi_latest' },
+    apiMode: { groupName: 'moonshotApiModelKeys', itemName: 'moonshot_k3' },
     providerId: 'moonshot',
     expectedBaseUrl: 'https://api.moonshot.cn/v1',
     expectedApiKey: 'ms-key',
+    expectedModel: 'kimi-k3',
   },
   {
     name: 'mistral-api',
@@ -115,6 +116,8 @@ for (const adapter of adapters) {
     await generateAnswersWithOpenAICompatibleApi(port, 'Q', session, config)
 
     assert.equal(capturedInput, `${adapter.expectedBaseUrl}/chat/completions`)
+    if (adapter.expectedModel)
+      assert.equal(JSON.parse(capturedInit.body).model, adapter.expectedModel)
     // Verify API key reaches the Authorization header
     assert.equal(capturedInit.headers.Authorization, `Bearer ${adapter.expectedApiKey}`)
   })

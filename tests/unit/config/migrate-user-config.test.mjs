@@ -103,7 +103,7 @@ test('getUserConfig migrates legacy model keys in selected config fields', async
     [
       'chatgptFree4oMini',
       'claudeSonnet46Api',
-      'moonshot_k2_5',
+      'moonshot_k3',
       'openRouter_deepseek_v4_flash',
       'aiml_openai_gpt_5_5',
     ],
