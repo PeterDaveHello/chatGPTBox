@@ -47,11 +47,12 @@ const adapters = [
     name: 'nvidia-nim-api',
     apiMode: {
       groupName: 'nvidiaNimApiModelKeys',
-      itemName: 'nvidiaNim_nemotron_3_super',
+      itemName: 'nvidiaNim_nemotron_3_ultra',
     },
     providerId: 'nvidia-nim',
     expectedBaseUrl: 'https://integrate.api.nvidia.com/v1',
     expectedApiKey: 'nv-key',
+    expectedModel: 'nvidia/nemotron-3-ultra-550b-a55b',
   },
   {
     name: 'moonshot-api',
@@ -69,10 +70,11 @@ const adapters = [
   },
   {
     name: 'openrouter-api',
-    apiMode: { groupName: 'openRouterApiModelKeys', itemName: 'openRouter_openai_o3' },
+    apiMode: { groupName: 'openRouterApiModelKeys', itemName: 'openRouter_openai_gpt_5_5' },
     providerId: 'openrouter',
     expectedBaseUrl: 'https://openrouter.ai/api/v1',
     expectedApiKey: 'or-key',
+    expectedModel: 'openai/gpt-5.5',
   },
   {
     name: 'chatglm-api',
@@ -115,6 +117,8 @@ for (const adapter of adapters) {
     await generateAnswersWithOpenAICompatibleApi(port, 'Q', session, config)
 
     assert.equal(capturedInput, `${adapter.expectedBaseUrl}/chat/completions`)
+    if (adapter.expectedModel)
+      assert.equal(JSON.parse(capturedInit.body).model, adapter.expectedModel)
     // Verify API key reaches the Authorization header
     assert.equal(capturedInit.headers.Authorization, `Bearer ${adapter.expectedApiKey}`)
   })

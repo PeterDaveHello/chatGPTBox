@@ -145,13 +145,8 @@ export const deepSeekApiModelKeys = [
   'deepseek_v4_pro',
 ]
 export const nvidiaNimApiModelKeys = [
-  'nvidiaNim_nemotron_3_super',
+  // Only include models served by NVIDIA's hosted API, not self-hosted NIMs.
   'nvidiaNim_nemotron_3_ultra',
-  'nvidiaNim_deepseek_v4_flash',
-  'nvidiaNim_deepseek_v4_pro',
-  'nvidiaNim_glm_5_2',
-  'nvidiaNim_inkling',
-  'nvidiaNim_minimax_m3',
 ]
 export const openRouterApiModelKeys = [
   'openRouter_auto',
@@ -191,9 +186,6 @@ export const openRouterApiModelKeys = [
   'openRouter_google_gemini_3_1_pro',
   'openRouter_anthropic_claude_opus4_8',
   'openRouter_anthropic_claude_haiku4_5',
-  'openRouter_google_gemini_2_5_pro',
-  'openRouter_google_gemini_2_5_flash',
-  'openRouter_openai_o3',
   'openRouter_openai_gpt_4_1_mini',
   'openRouter_fusion',
   'openRouter_openai_gpt_chat_latest',
@@ -211,7 +203,6 @@ export const openRouterApiModelKeys = [
   'openRouter_moonshot_kimi_k2_5',
   'openRouter_zai_glm_5_2',
   'openRouter_zai_glm_5_1',
-  'openRouter_zai_glm_5_turbo',
   'openRouter_zai_glm_4_7',
   'openRouter_deepseek_v4_pro',
   'openRouter_deepseek_v4_flash',
@@ -225,7 +216,6 @@ export const aimlApiModelKeys = [
   'aiml_openai_gpt_5_5',
   'aiml_openai_gpt_5_4',
   'aiml_openai_gpt_5_1',
-  'aiml_openai_gpt_5',
   'aiml_claude_opus_4_8',
   'aiml_claude_haiku_4_5',
   'aiml_google_gemini_3_5_flash',
@@ -522,33 +512,9 @@ export const Models = {
     desc: 'Kimi.Moonshot (128k)',
   },
 
-  nvidiaNim_nemotron_3_super: {
-    value: 'nvidia/nemotron-3-super-120b-a12b',
-    desc: 'NVIDIA NIM (Nemotron-3-Super)',
-  },
   nvidiaNim_nemotron_3_ultra: {
     value: 'nvidia/nemotron-3-ultra-550b-a55b',
     desc: 'NVIDIA NIM (Nemotron-3-Ultra)',
-  },
-  nvidiaNim_deepseek_v4_flash: {
-    value: 'deepseek-ai/deepseek-v4-flash',
-    desc: 'NVIDIA NIM (DeepSeek V4 Flash)',
-  },
-  nvidiaNim_deepseek_v4_pro: {
-    value: 'deepseek-ai/deepseek-v4-pro',
-    desc: 'NVIDIA NIM (DeepSeek V4 Pro)',
-  },
-  nvidiaNim_glm_5_2: {
-    value: 'z-ai/glm-5.2',
-    desc: 'NVIDIA NIM (GLM-5.2)',
-  },
-  nvidiaNim_inkling: {
-    value: 'thinkingmachines/inkling',
-    desc: 'NVIDIA NIM (Inkling)',
-  },
-  nvidiaNim_minimax_m3: {
-    value: 'minimaxai/minimax-m3',
-    desc: 'NVIDIA NIM (MiniMax M3)',
   },
 
   deepseek_chat: {
@@ -778,14 +744,6 @@ export const Models = {
     value: 'google/gemini-3.1-pro-preview',
     desc: 'OpenRouter (Gemini 3.1 Pro)',
   },
-  openRouter_google_gemini_2_5_pro: {
-    value: 'google/gemini-2.5-pro',
-    desc: 'OpenRouter (Gemini 2.5 Pro)',
-  },
-  openRouter_google_gemini_2_5_flash: {
-    value: 'google/gemini-2.5-flash',
-    desc: 'OpenRouter (Gemini 2.5 Flash)',
-  },
   openRouter_google_gemini_2_5_flash_lite: {
     value: 'google/gemini-2.5-flash-lite',
     desc: 'OpenRouter (Gemini 2.5 Flash-Lite)',
@@ -802,10 +760,6 @@ export const Models = {
     value: 'z-ai/glm-5.1',
     desc: 'OpenRouter (GLM 5.1)',
   },
-  openRouter_zai_glm_5_turbo: {
-    value: 'z-ai/glm-5-turbo',
-    desc: 'OpenRouter (GLM 5 Turbo)',
-  },
   openRouter_zai_glm_4_7: {
     value: 'z-ai/glm-4.7',
     desc: 'OpenRouter (GLM 4.7)',
@@ -817,10 +771,6 @@ export const Models = {
   openRouter_deepseek_v4_flash: {
     value: 'deepseek/deepseek-v4-flash',
     desc: 'OpenRouter (DeepSeek V4 Flash)',
-  },
-  openRouter_openai_o3: {
-    value: 'openai/o3',
-    desc: 'OpenRouter (GPT-o3)',
   },
   openRouter_openai_gpt_4_1_mini: {
     value: 'openai/gpt-4.1-mini',
@@ -841,10 +791,6 @@ export const Models = {
   aiml_openai_gpt_5_1: {
     value: 'openai/gpt-5-1',
     desc: 'AIML (GPT-5.1)',
-  },
-  aiml_openai_gpt_5: {
-    value: 'openai/gpt-5',
-    desc: 'AIML (GPT-5)',
   },
   aiml_claude_opus_4_8: {
     value: 'anthropic/claude-opus-4-8',
@@ -1000,7 +946,7 @@ export const defaultApiModeIds = [
   'openRouter_auto',
   'openRouter_free',
   'aiml_openai_gpt_6_1_sol',
-  'nvidiaNim_nemotron_3_super',
+  'nvidiaNim_nemotron_3_ultra',
 ]
 
 export const defaultConfig = {

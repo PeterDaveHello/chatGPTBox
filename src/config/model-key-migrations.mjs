@@ -36,10 +36,21 @@ export const LEGACY_MODEL_KEY_MIGRATIONS = {
 
   moonshot_k2: 'moonshot_k2_5',
 
+  nvidiaNim_nemotron_3_super: 'nvidiaNim_nemotron_3_ultra',
+  nvidiaNim_deepseek_v4_flash: 'nvidiaNim_nemotron_3_ultra',
+  nvidiaNim_deepseek_v4_pro: 'nvidiaNim_nemotron_3_ultra',
+  nvidiaNim_glm_5_2: 'nvidiaNim_nemotron_3_ultra',
+  nvidiaNim_inkling: 'nvidiaNim_nemotron_3_ultra',
+  nvidiaNim_minimax_m3: 'nvidiaNim_nemotron_3_ultra',
+  openRouter_google_gemini_2_5_pro: 'openRouter_google_gemini_3_1_pro',
+  openRouter_google_gemini_2_5_flash: 'openRouter_google_gemini_3_5_flash',
+  openRouter_openai_o3: 'openRouter_openai_gpt_5_5',
+  openRouter_zai_glm_5_turbo: 'openRouter_zai_glm_5_2',
   openRouter_anthropic_claude_sonnet4: 'openRouter_anthropic_claude_sonnet4_6',
   openRouter_anthropic_claude_3_7_sonnet: 'openRouter_anthropic_claude_sonnet4_6',
   openRouter_deepseek_deepseek_chat_v3_0324_free: 'openRouter_deepseek_v4_flash',
 
+  aiml_openai_gpt_5: 'aiml_openai_gpt_5_5',
   aiml_anthropic_claude_opus_4: 'aiml_claude_opus_4_8',
   aiml_anthropic_claude_sonnet_4: 'aiml_claude_sonnet_4_6_20260218',
   aiml_claude_3_7_sonnet_20250219: 'aiml_claude_sonnet_4_6_20260218',
@@ -71,6 +82,11 @@ const MODEL_KEY_GROUP_OVERRIDES = {
 
   moonshot_k2_5: 'moonshotApiModelKeys',
 
+  nvidiaNim_nemotron_3_ultra: 'nvidiaNimApiModelKeys',
+  openRouter_google_gemini_3_1_pro: 'openRouterApiModelKeys',
+  openRouter_google_gemini_3_5_flash: 'openRouterApiModelKeys',
+  openRouter_openai_gpt_5_5: 'openRouterApiModelKeys',
+  openRouter_zai_glm_5_2: 'openRouterApiModelKeys',
   openRouter_anthropic_claude_sonnet4_6: 'openRouterApiModelKeys',
   openRouter_deepseek_v4_flash: 'openRouterApiModelKeys',
 

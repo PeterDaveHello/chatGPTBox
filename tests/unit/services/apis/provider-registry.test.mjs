@@ -87,7 +87,7 @@ test('resolveProviderIdForSession resolves legacy Google preset keys', () => {
 
 test('resolveProviderIdForSession resolves legacy NVIDIA NIM preset keys', () => {
   assert.equal(
-    resolveProviderIdForSession({ modelName: 'nvidiaNim_nemotron_3_super' }),
+    resolveProviderIdForSession({ modelName: 'nvidiaNim_nemotron_3_ultra' }),
     'nvidia-nim',
   )
   assert.equal(
