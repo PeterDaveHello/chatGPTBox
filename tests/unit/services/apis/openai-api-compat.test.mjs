@@ -18,13 +18,7 @@ const latestCompatModelNames = [
   'chatgptApi-gpt-5.2-chat-latest',
   'chatgptApi-gpt-5.3-chat-latest',
 ]
-const latestMappedModels = [
-  ['chatgptApiChatLatest', 'chat-latest'],
-  ['chatgptApi5Latest', 'gpt-5-chat-latest'],
-  ['chatgptApi5_1Latest', 'gpt-5.1-chat-latest'],
-  ['chatgptApi5_2Latest', 'gpt-5.2-chat-latest'],
-  ['chatgptApi5_3Latest', 'gpt-5.3-chat-latest'],
-]
+const latestMappedModels = [['chatgptApiChatLatest', 'chat-latest']]
 
 const setStorage = (values) => {
   globalThis.__TEST_BROWSER_SHIM__.replaceStorage(values)
@@ -681,7 +675,7 @@ test('generateAnswersWithOpenAiApiCompat uses latest mapped API model values', a
   }
 })
 
-test('generateAnswersWithOpenAiApi uses OpenAI token params for a latest mapped gpt-5 model', async (t) => {
+test('generateAnswersWithOpenAiApi uses OpenAI token params for the GPT-5.2 preset', async (t) => {
   t.mock.method(console, 'debug', () => {})
   setStorage({
     customOpenAiApiUrl: 'https://api.openai.example.com',
@@ -691,7 +685,7 @@ test('generateAnswersWithOpenAiApi uses OpenAI token params for a latest mapped 
   })
 
   const session = {
-    modelName: 'chatgptApi5_2Latest',
+    modelName: 'chatgptApi5_2',
     conversationRecords: [],
     isRetry: false,
   }
@@ -711,7 +705,7 @@ test('generateAnswersWithOpenAiApi uses OpenAI token params for a latest mapped 
 
   const body = JSON.parse(capturedInit.body)
   assert.equal(capturedInput, 'https://api.openai.example.com/v1/chat/completions')
-  assert.equal(body.model, 'gpt-5.2-chat-latest')
+  assert.equal(body.model, 'gpt-5.2')
   assert.equal(body.max_completion_tokens, 222)
   assert.equal(Object.hasOwn(body, 'max_tokens'), false)
 })
@@ -2290,7 +2284,7 @@ test('generateAnswersWithGptCompletionApi builds completion prompt and appends a
   })
 
   const session = {
-    modelName: 'gptApiInstruct',
+    modelName: 'gptApiModelKeys-local-instruct',
     conversationRecords: [{ question: 'FirstQ', answer: 'FirstA' }],
     isRetry: false,
   }
@@ -2316,6 +2310,7 @@ test('generateAnswersWithGptCompletionApi builds completion prompt and appends a
   assert.equal(body.stream, true)
   assert.equal(body.max_tokens, 300)
   assert.equal(body.temperature, 0.5)
+  assert.equal(body.model, 'local-instruct')
   assert.equal(body.stop, '\nHuman')
   assert.equal(body.prompt.includes('Human: FirstQ\nAI: FirstA\n'), true)
   assert.equal(body.prompt.includes('Human: NowQ\nAI: '), true)
@@ -2341,7 +2336,7 @@ test('generateAnswersWithGptCompletionApi avoids duplicate /v1 when customOpenAi
   })
 
   const session = {
-    modelName: 'gptApiInstruct',
+    modelName: 'gptApiModelKeys-local-instruct',
     conversationRecords: [],
     isRetry: false,
   }

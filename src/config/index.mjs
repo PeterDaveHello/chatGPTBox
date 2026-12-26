@@ -15,6 +15,7 @@ import {
 } from './openai-provider-mappings.mjs'
 import {
   canonicalizeApiMode,
+  canonicalizeApiModes,
   canonicalizeModelKey,
   canonicalizeModelKeyArray,
 } from './model-key-migrations.mjs'
@@ -44,14 +45,7 @@ export const ModelMode = {
 // Provider IDs added after custom providers became configurable need one-time secret migration.
 const NEWLY_RESERVED_BUILTIN_PROVIDER_IDS = new Set(['xai', 'nvidia-nim', 'mistral'])
 
-export const chatgptWebModelKeys = [
-  'chatgptFree35',
-  'chatgptFree4oMini',
-  'chatgptPlus4',
-  'chatgptFree35Mobile',
-  'chatgptPlus4Browsing',
-  'chatgptPlus4Mobile',
-]
+export const chatgptWebModelKeys = ['chatgptFree35']
 export const bingWebModelKeys = ['bingFree4', 'bingFreeSydney']
 export const bardWebModelKeys = ['bardWebFree']
 export const claudeWebModelKeys = ['claude2WebFree']
@@ -60,17 +54,13 @@ export const moonshotWebModelKeys = [
   'moonshotWebFreeK15',
   'moonshotWebFreeK15Think',
 ]
-export const gptApiModelKeys = ['gptApiInstruct']
+// The Completions endpoint is still available for custom model names.
+export const gptApiModelKeys = []
 export const chatgptApiModelKeys = [
   'chatgptApi4o_128k',
   'chatgptApiChatLatest',
-  'chatgptApi5Latest',
-  'chatgptApi5',
-  'chatgptApi5_1Latest',
   'chatgptApi5_1',
-  'chatgptApi5_2Latest',
   'chatgptApi5_2',
-  'chatgptApi5_3Latest',
   'chatgptApi5_4',
   'chatgptApi5_4Mini',
   'chatgptApi5_4Nano',
@@ -90,7 +80,6 @@ export const chatgptApiModelKeys = [
   'chatgptApi4oMini',
   'chatgptApi4_1',
   'chatgptApi4_1_mini',
-  'chatgptApi4_1_nano',
 ]
 export const customApiModelKeys = ['customModel']
 export const ollamaApiModelKeys = ['ollamaModel']
@@ -99,7 +88,6 @@ export const claudeApiModelKeys = [
   'claudeFable5Api',
   'claudeFable51Api',
   'claudeFable52Api',
-  'claudeOpus41Api',
   'claudeOpus45Api',
   'claudeOpus46Api',
   'claudeOpus47Api',
@@ -107,7 +95,6 @@ export const claudeApiModelKeys = [
   'claudeOpus5Api',
   'claudeOpus55Api',
   'claudeOpus56Api',
-  'claudeSonnet45Api',
   'claudeSonnet46Api',
   'claudeSonnet5Api',
   'claudeSonnet55Api',
@@ -138,12 +125,7 @@ export const mistralApiModelKeys = [
   'mistralSmallLatest',
   'mistralLargeLatest',
 ]
-export const deepSeekApiModelKeys = [
-  'deepseek_chat',
-  'deepseek_reasoner',
-  'deepseek_v4_flash',
-  'deepseek_v4_pro',
-]
+export const deepSeekApiModelKeys = ['deepseek_v4_flash', 'deepseek_v4_pro']
 export const nvidiaNimApiModelKeys = [
   'nvidiaNim_nemotron_3_super',
   'nvidiaNim_nemotron_3_ultra',
@@ -359,21 +341,11 @@ export const ModelGroups = {
 export const Models = {
   chatgptFree35: { value: 'auto', desc: 'ChatGPT (Web)' },
 
-  chatgptFree4oMini: { value: 'gpt-4o-mini', desc: 'ChatGPT (Web, GPT-4o mini)' },
-
-  chatgptPlus4: { value: 'gpt-4', desc: 'ChatGPT (Web, GPT-4)' },
-  chatgptPlus4Browsing: { value: 'gpt-4', desc: 'ChatGPT (Web, GPT-4)' }, // for compatibility
-
   chatgptApi4o_128k: { value: 'gpt-4o', desc: 'OpenAI (GPT-4o, 128k)' },
   chatgptApi4oMini: { value: 'gpt-4o-mini', desc: 'OpenAI (GPT-4o mini)' },
   chatgptApiChatLatest: { value: 'chat-latest', desc: 'OpenAI (Chat latest)' },
-  chatgptApi5Latest: { value: 'gpt-5-chat-latest', desc: 'OpenAI (GPT-5 latest)' },
-  chatgptApi5: { value: 'gpt-5', desc: 'OpenAI (GPT-5)' },
-  chatgptApi5_1Latest: { value: 'gpt-5.1-chat-latest', desc: 'OpenAI (GPT-5.1 latest)' },
   chatgptApi5_1: { value: 'gpt-5.1', desc: 'OpenAI (GPT-5.1)' },
-  chatgptApi5_2Latest: { value: 'gpt-5.2-chat-latest', desc: 'OpenAI (GPT-5.2 latest)' },
   chatgptApi5_2: { value: 'gpt-5.2', desc: 'OpenAI (GPT-5.2)' },
-  chatgptApi5_3Latest: { value: 'gpt-5.3-chat-latest', desc: 'OpenAI (GPT-5.3 latest)' },
   chatgptApi5_4: { value: 'gpt-5.4', desc: 'OpenAI (GPT-5.4)' },
   chatgptApi5_4Mini: { value: 'gpt-5.4-mini', desc: 'OpenAI (GPT-5.4 mini)' },
   chatgptApi5_4Nano: { value: 'gpt-5.4-nano', desc: 'OpenAI (GPT-5.4 nano)' },
@@ -393,7 +365,6 @@ export const Models = {
 
   chatgptApi4_1: { value: 'gpt-4.1', desc: 'OpenAI (GPT-4.1)' },
   chatgptApi4_1_mini: { value: 'gpt-4.1-mini', desc: 'OpenAI (GPT-4.1 mini)' },
-  chatgptApi4_1_nano: { value: 'gpt-4.1-nano', desc: 'OpenAI (GPT-4.1 nano)' },
 
   claude2WebFree: { value: '', desc: 'Claude.ai (Web)' },
   claudeFable5Api: {
@@ -407,10 +378,6 @@ export const Models = {
   claudeFable52Api: {
     value: 'claude-fable-5-2',
     desc: 'Anthropic (Claude Fable 5.2)',
-  },
-  claudeOpus41Api: {
-    value: 'claude-opus-4-1-20250805',
-    desc: 'Anthropic (Claude Opus 4.1)',
   },
   claudeOpus45Api: {
     value: 'claude-opus-4-5',
@@ -439,10 +406,6 @@ export const Models = {
   claudeOpus56Api: {
     value: 'claude-opus-5-6',
     desc: 'Anthropic (Claude Opus 5.6)',
-  },
-  claudeSonnet45Api: {
-    value: 'claude-sonnet-4-5-20250929',
-    desc: 'Anthropic (Claude Sonnet 4.5)',
   },
   claudeSonnet46Api: {
     value: 'claude-sonnet-4-6',
@@ -489,11 +452,6 @@ export const Models = {
   chatglm46: { value: 'glm-4.6', desc: 'ChatGLM (GLM-4.6)' },
   chatglm45Air: { value: 'glm-4.5-air', desc: 'ChatGLM (GLM-4.5-Air)' },
   chatglm4Long: { value: 'glm-4-long', desc: 'ChatGLM (GLM-4-Long)' },
-
-  chatgptFree35Mobile: { value: 'text-davinci-002-render-sha-mobile', desc: 'ChatGPT (Mobile)' },
-  chatgptPlus4Mobile: { value: 'gpt-4-mobile', desc: 'ChatGPT (Mobile, GPT-4)' },
-
-  gptApiInstruct: { value: 'gpt-3.5-turbo-instruct', desc: 'GPT-3.5-turbo Instruct' },
 
   customModel: { value: '', desc: 'Custom Model' },
   ollamaModel: { value: '', desc: 'Ollama API' },
@@ -551,10 +509,6 @@ export const Models = {
     desc: 'NVIDIA NIM (MiniMax M3)',
   },
 
-  deepseek_chat: {
-    value: 'deepseek-chat',
-    desc: 'DeepSeek (Chat)',
-  },
   deepseek_v4_flash: {
     value: 'deepseek-v4-flash',
     desc: 'DeepSeek (V4 Flash)',
@@ -562,11 +516,6 @@ export const Models = {
   deepseek_v4_pro: {
     value: 'deepseek-v4-pro',
     desc: 'DeepSeek (V4 Pro)',
-  },
-
-  deepseek_reasoner: {
-    value: 'deepseek-reasoner',
-    desc: 'DeepSeek (Reasoner)',
   },
 
   mistralMediumLatest: {
@@ -2226,6 +2175,10 @@ function migrateUserConfig(options) {
       dirty = true
     }
   }
+
+  const canonicalModes = canonicalizeApiModes(customApiModes, migrated.customApiModes)
+  if (canonicalModes.length !== customApiModes.length) customApiModesDirty = true
+  customApiModes = canonicalModes
 
   const currentDefaultIds = canonicalizeModelKeyArray([...defaultApiModeIds])
   const migrationConfig = {

@@ -4,6 +4,7 @@ import {
   getNavigatorLanguage,
   getPreferredLanguageKey,
   Models,
+  ModelGroups,
   defaultApiModeIds,
   chatgptApiModelKeys,
   gptApiModelKeys,
@@ -38,11 +39,12 @@ import {
 import {
   LEGACY_MODEL_KEY_MIGRATIONS,
   canonicalizeModelKey,
+  canonicalizeApiModes,
+  canonicalizeSessionModelFields,
 } from '../../../src/config/model-key-migrations.mjs'
 
 const representativeChatgptApiModelNames = [
   'chatgptApi4oMini',
-  'chatgptApi5',
   'chatgptApi5_1',
   'chatgptApi5_2',
   'chatgptApi5_4',
@@ -61,7 +63,7 @@ const representativeChatgptApiModelNames = [
   'chatgptApi6_2Sol',
   'chatgptApi6_3Astra',
 ]
-const representativeGptCompletionApiModelNames = ['gptApiInstruct']
+const representativeGptCompletionApiModelNames = ['gptApiModelKeys-local-instruct']
 const representativeClaudeApiModelNames = [
   'claudeOpus48Api',
   'claudeSonnet46Api',
@@ -123,15 +125,164 @@ test('getNavigatorLanguage returns zh-Hant for zh-TW style locales', () => {
 
 test('legacy model key migration targets remain valid model presets', () => {
   for (const [legacyModelKey, targetModelKey] of Object.entries(LEGACY_MODEL_KEY_MIGRATIONS)) {
+    assert.equal(Object.hasOwn(Models, legacyModelKey), false, legacyModelKey)
+    assert.equal(
+      Object.values(ModelGroups).some((group) => group.value.includes(legacyModelKey)),
+      false,
+      legacyModelKey,
+    )
     assert.ok(targetModelKey in Models, `${legacyModelKey} target ${targetModelKey} must exist`)
     assert.equal(canonicalizeModelKey(legacyModelKey), targetModelKey)
   }
 })
 
+test('retired built-ins migrate to live presets in the expected group', () => {
+  const cases = [
+    ['chatgptPlus4Mobile', 'chatgptWebModelKeys', 'auto'],
+    ['chatgptFree4oMini', 'chatgptWebModelKeys', 'auto'],
+    ['gptApiInstruct', 'chatgptApiModelKeys', 'gpt-5.6-terra'],
+    ['chatgptApi5_3Latest', 'chatgptApiModelKeys', 'chat-latest'],
+    ['chatgptApi5', 'chatgptApiModelKeys', 'gpt-5.6-sol'],
+    ['chatgptApi4_1_nano', 'chatgptApiModelKeys', 'gpt-5.6-luna'],
+    ['claudeOpus41Api', 'claudeApiModelKeys', 'claude-opus-4-8'],
+    ['claudeSonnet45Api', 'claudeApiModelKeys', 'claude-sonnet-4-6'],
+    ['deepseek_chat', 'deepSeekApiModelKeys', 'deepseek-v4-flash'],
+    ['deepseek_reasoner', 'deepSeekApiModelKeys', 'deepseek-v4-flash'],
+  ]
+  for (const [modelName, groupName, value] of cases) {
+    const session = canonicalizeSessionModelFields({ modelName, apiMode: { itemName: modelName } })
+    assert.equal(session.apiMode.groupName, groupName)
+    assert.equal(session.apiMode.itemName, session.modelName)
+    assert.ok(ModelGroups[groupName].value.includes(session.modelName))
+    assert.equal(Models[session.modelName].value, value)
+    assert.equal(canonicalizeSessionModelFields(session), session)
+  }
+})
+
+test('converging presets keep active state and separate distinct names or credentials', () => {
+  const groupName = 'chatgptApiModelKeys'
+  const current = { groupName, itemName: 'chatgptApiChatLatest', active: false }
+  const legacy = { groupName, itemName: 'chatgptApi5_1Latest', active: true }
+  const custom = { ...legacy, isCustom: true, customName: 'proxy-model' }
+  const rows = canonicalizeApiModes([current, legacy, { ...legacy, apiKey: 'separate' }, custom])
+  assert.deepEqual(rows, [
+    { ...current, active: true },
+    { ...current, active: true, apiKey: 'separate' },
+    { ...custom, itemName: 'custom' },
+  ])
+  assert.deepEqual(canonicalizeApiModes(rows), rows)
+  const duplicate = { ...custom, itemName: 'chatgptApi5_2Latest' }
+  const other = { ...duplicate, customName: 'other' }
+  assert.deepEqual(canonicalizeApiModes([custom, duplicate, other, custom]), [
+    rows[2],
+    { ...other, itemName: 'custom' },
+    rows[2],
+  ])
+})
+
+test('merged custom rows retain every historical provider ID without mutating inputs', () => {
+  const row = {
+    itemName: 'customModel',
+    groupName: 'customApiModelKeys',
+    providerId: 'team',
+    isCustom: true,
+    customName: 'chat',
+    legacyProviderIds: ['first'],
+  }
+  const old = { ...row, itemName: 'chatgptApi5', legacyProviderIds: ['first', 'old-team'] }
+  const rows = canonicalizeApiModes([row, old])
+  assert.deepEqual(rows, [{ ...row, legacyProviderIds: ['first', 'old-team'] }])
+  assert.deepEqual(row.legacyProviderIds, ['first'])
+  assert.deepEqual(canonicalizeApiModes(rows), rows)
+})
+
+test('custom session labels survive preset migration with or without a stored mode', () => {
+  for (const apiMode of [
+    null,
+    { itemName: 'gptApiInstruct', isCustom: true, customName: 'local-v2' },
+  ]) {
+    const session = canonicalizeSessionModelFields({
+      modelName: 'gptApiInstruct-local-v2',
+      apiMode,
+      aiName: 'Local',
+    })
+    assert.equal(session.modelName, 'gptApiModelKeys-local-v2')
+    assert.equal(session.aiName, 'Local')
+  }
+  assert.equal(
+    canonicalizeSessionModelFields({ modelName: 'gptApiInstruct', aiName: 'Instruct' }).aiName,
+    '',
+  )
+})
+
+test('a legacy group-as-item row and a renamed custom row share one picker entry', () => {
+  const groupName = 'chatgptApiModelKeys'
+  const group = {
+    groupName,
+    itemName: groupName,
+    isCustom: true,
+    customName: 'local-v2',
+    active: true,
+  }
+  const old = { ...group, itemName: 'chatgptApi5' }
+  const expected = [{ ...group, itemName: 'custom' }]
+  assert.deepEqual(canonicalizeApiModes([group, old]), expected)
+  assert.deepEqual(canonicalizeApiModes([old, group]), expected)
+  const legacy = { ...group, groupName: 'aimlApiModelKeys', itemName: 'aimlApiModelKeys' }
+  const session = canonicalizeSessionModelFields({ apiMode: legacy })
+  assert.deepEqual(session.apiMode, { ...legacy, groupName: 'aimlModelKeys', itemName: 'custom' })
+  assert.equal(canonicalizeSessionModelFields(session), session)
+})
+
+test('migrated model-only sessions drop the old display name', () => {
+  const session = canonicalizeSessionModelFields({
+    modelName: 'chatgptApi5',
+    apiMode: null,
+    aiName: 'OpenAI (GPT-5)',
+  })
+  assert.equal(session.aiName, '')
+  const withMode = canonicalizeSessionModelFields({
+    modelName: 'chatgptApi5',
+    apiMode: { groupName: 'chatgptApiModelKeys', itemName: 'chatgptApi5' },
+    aiName: 'OpenAI (GPT-5)',
+  })
+  assert.equal(withMode.aiName, '')
+  const migratedModeOnly = canonicalizeSessionModelFields({
+    apiMode: { groupName: 'chatgptApiModelKeys', itemName: 'chatgptApi5' },
+    aiName: 'OpenAI (GPT-5)',
+  })
+  assert.equal(migratedModeOnly.aiName, '')
+  const live = canonicalizeSessionModelFields({
+    modelName: 'chatgptApi5',
+    apiMode: withMode.apiMode,
+    aiName: 'OpenAI (GPT-5.6 Sol)',
+  })
+  assert.equal(live.aiName, 'OpenAI (GPT-5.6 Sol)')
+  assert.equal(session.modelName, 'chatgptApi5_6Sol')
+})
+
+test('a custom completions model keeps its endpoint and hyphenated name', () => {
+  const apiMode = {
+    groupName: 'gptApiModelKeys',
+    itemName: 'gptApiInstruct',
+    isCustom: true,
+    customName: 'local-instruct-v2',
+    active: false,
+  }
+  const session = canonicalizeSessionModelFields({
+    modelName: 'gptApiInstruct-local-instruct-v2',
+    apiMode,
+  })
+  assert.equal(session.modelName, 'gptApiModelKeys-local-instruct-v2')
+  assert.deepEqual(session.apiMode, { ...apiMode, itemName: 'custom' })
+  assert.equal(isUsingGptCompletionApiModel(session), true)
+  assert.equal(canonicalizeSessionModelFields(session), session)
+})
+
 test('canonicalized legacy model keys still match their provider predicates', () => {
   const cases = [
     ['chatgptFree4o', isUsingChatgptWebModel],
-    ['gptApiDavinci', isUsingGptCompletionApiModel],
+    ['gptApiDavinci', isUsingChatgptApiModel],
     ['chatgptApi35', isUsingChatgptApiModel],
     ['chatgptApi4_128k_preview', isUsingChatgptApiModel],
     ['claude2Api', isUsingClaudeApiModel],
@@ -202,10 +353,19 @@ test('isUsingGptCompletionApiModel matches representative completion API keys', 
   assert.equal(isUsingGptCompletionApiModel({ modelName: 'chatgptApi4oMini' }), false)
 })
 
-test('isUsingGptCompletionApiModel accepts exported completion API model keys', () => {
-  for (const modelName of gptApiModelKeys) {
-    assert.equal(isUsingGptCompletionApiModel({ modelName }), true)
-  }
+test('GPT completion supports custom models without advertising retired presets', () => {
+  assert.deepEqual(gptApiModelKeys, [])
+  assert.equal(
+    isUsingGptCompletionApiModel({
+      apiMode: {
+        groupName: 'gptApiModelKeys',
+        itemName: 'custom',
+        isCustom: true,
+        customName: 'local-instruct',
+      },
+    }),
+    true,
+  )
 })
 
 test('isUsingCustomModel works with modelName and apiMode forms', () => {
@@ -369,4 +529,42 @@ describe('getPreferredLanguageKey', () => {
     const key = await getPreferredLanguageKey()
     assert.equal(key, 'en')
   })
+})
+
+test('stale preset names cannot reroute custom providers to a built-in endpoint', () => {
+  const mode = {
+    groupName: 'customApiModelKeys',
+    itemName: 'claudeOpus41Api',
+    isCustom: true,
+    customName: 'tenant-model',
+    customUrl: 'https://proxy.example/v1/chat/completions',
+    providerId: 'team',
+  }
+  const session = canonicalizeSessionModelFields({ apiMode: mode })
+  assert.deepEqual(session.apiMode, { ...mode, itemName: 'customModel' })
+  assert.equal(isUsingCustomModel(session), true)
+  assert.equal(canonicalizeSessionModelFields(session), session)
+})
+
+test('stale preset keys never change an Ollama or Azure route', () => {
+  for (const [groupName, itemName, check] of [
+    ['ollamaApiModelKeys', 'ollamaModel', isUsingOllamaApiModel],
+    ['azureOpenAiApiModelKeys', 'azureOpenAi', isUsingAzureOpenAiApiModel],
+  ]) {
+    const apiMode = {
+      groupName,
+      itemName: 'chatgptApi5',
+      isCustom: true,
+      customName: 'my-local-model',
+    }
+    const session = canonicalizeSessionModelFields({
+      apiMode,
+      modelName: groupName + '-my-local-model',
+      aiName: 'Local',
+    })
+    assert.deepEqual(session.apiMode, { ...apiMode, itemName })
+    assert.equal(session.aiName, 'Local')
+    assert.equal(check(session), true)
+    assert.equal(canonicalizeSessionModelFields(session), session)
+  }
 })

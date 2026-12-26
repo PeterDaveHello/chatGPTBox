@@ -1,8 +1,20 @@
 export const LEGACY_MODEL_KEY_MIGRATIONS = {
-  chatgptFree4o: 'chatgptFree4oMini',
+  chatgptFree4oMini: 'chatgptFree35',
+  chatgptPlus4: 'chatgptFree35',
+  chatgptPlus4Browsing: 'chatgptFree35',
+  chatgptPlus4Mobile: 'chatgptFree35',
+  chatgptFree35Mobile: 'chatgptFree35',
+  chatgptFree4o: 'chatgptFree35',
 
-  gptApiDavinci: 'gptApiInstruct',
+  gptApiDavinci: 'chatgptApi5_6Terra',
+  gptApiInstruct: 'chatgptApi5_6Terra',
 
+  chatgptApi5Latest: 'chatgptApiChatLatest',
+  chatgptApi5_1Latest: 'chatgptApiChatLatest',
+  chatgptApi5_2Latest: 'chatgptApiChatLatest',
+  chatgptApi5_3Latest: 'chatgptApiChatLatest',
+  chatgptApi5: 'chatgptApi5_6Sol',
+  chatgptApi4_1_nano: 'chatgptApi5_6Luna',
   chatgptApi35: 'chatgptApi4oMini',
   chatgptApi35_16k: 'chatgptApi4oMini',
   chatgptApi35_1106: 'chatgptApi4oMini',
@@ -17,6 +29,8 @@ export const LEGACY_MODEL_KEY_MIGRATIONS = {
   chatgptApi4_128k_1106_preview: 'chatgptApi4o_128k',
   chatgptApi4_128k_0125_preview: 'chatgptApi4o_128k',
 
+  claudeOpus41Api: 'claudeOpus48Api',
+  claudeSonnet45Api: 'claudeSonnet46Api',
   claude12Api: 'claudeHaiku45Api',
   claude2Api: 'claudeSonnet46Api',
   claude21Api: 'claudeSonnet46Api',
@@ -29,6 +43,8 @@ export const LEGACY_MODEL_KEY_MIGRATIONS = {
   claude3OpusApi: 'claudeOpus48Api',
   claudeOpus4Api: 'claudeOpus48Api',
 
+  deepseek_chat: 'deepseek_v4_flash',
+  deepseek_reasoner: 'deepseek_v4_flash',
   chatglmTurbo: 'chatglm45Air',
   chatglm4: 'chatglm4Long',
   chatglmEmohaa: 'chatglm5',
@@ -52,9 +68,12 @@ export const LEGACY_MODEL_KEY_MIGRATIONS = {
 }
 
 const MODEL_KEY_GROUP_OVERRIDES = {
-  chatgptFree4oMini: 'chatgptWebModelKeys',
+  chatgptFree35: 'chatgptWebModelKeys',
 
-  gptApiInstruct: 'gptApiModelKeys',
+  chatgptApi5_6Terra: 'chatgptApiModelKeys',
+  chatgptApi5_6Sol: 'chatgptApiModelKeys',
+  chatgptApi5_6Luna: 'chatgptApiModelKeys',
+  deepseek_v4_flash: 'deepSeekApiModelKeys',
 
   chatgptApi4oMini: 'chatgptApiModelKeys',
   chatgptApiChatLatest: 'chatgptApiModelKeys',
@@ -88,9 +107,22 @@ function normalizeLegacyGroupName(groupName) {
   return groupName === 'aimlApiModelKeys' ? 'aimlModelKeys' : groupName
 }
 
+function isLegacyCompletionPreset(preset) {
+  return preset === 'gptApiInstruct' || preset === 'gptApiDavinci'
+}
+
 export function canonicalizeModelKey(modelKey) {
   if (typeof modelKey !== 'string') return modelKey
-  return LEGACY_MODEL_KEY_MIGRATIONS[modelKey] || modelKey
+  const [preset] = modelKey.split('-', 1)
+  if (!Object.hasOwn(LEGACY_MODEL_KEY_MIGRATIONS, preset)) return modelKey
+  const replacement = LEGACY_MODEL_KEY_MIGRATIONS[preset]
+  if (preset === modelKey) return replacement
+
+  // A suffix is a user-supplied wire ID. Keep its endpoint and full spelling.
+  const group = isLegacyCompletionPreset(preset)
+    ? 'gptApiModelKeys'
+    : MODEL_KEY_GROUP_OVERRIDES[replacement]
+  return group ? group + modelKey.slice(preset.length) : modelKey
 }
 
 export function getCanonicalModelKeyGroupName(modelKey, fallbackGroupName = '') {
@@ -98,8 +130,38 @@ export function getCanonicalModelKeyGroupName(modelKey, fallbackGroupName = '') 
   return MODEL_KEY_GROUP_OVERRIDES[canonicalModelKey] || normalizeLegacyGroupName(fallbackGroupName)
 }
 
+const customGroupPresets = {
+  customApiModelKeys: 'customModel',
+  ollamaApiModelKeys: 'ollamaModel',
+  azureOpenAiApiModelKeys: 'azureOpenAi',
+}
+
 export function canonicalizeApiMode(apiMode) {
   if (!apiMode || typeof apiMode !== 'object') return apiMode
+
+  // Custom-provider requests take their wire ID and endpoint from the row.
+  // A stale preset key must never move them onto a built-in provider.
+  if (Object.hasOwn(customGroupPresets, apiMode.groupName)) {
+    return Object.hasOwn(LEGACY_MODEL_KEY_MIGRATIONS, apiMode.itemName)
+      ? { ...apiMode, itemName: customGroupPresets[apiMode.groupName] }
+      : apiMode
+  }
+
+  // Older pickers used the group itself as the custom item name.
+  if (apiMode.isCustom && apiMode.groupName && apiMode.itemName === apiMode.groupName) {
+    return {
+      ...apiMode,
+      groupName: normalizeLegacyGroupName(apiMode.groupName),
+      itemName: 'custom',
+    }
+  }
+
+  if (apiMode.isCustom && Object.hasOwn(LEGACY_MODEL_KEY_MIGRATIONS, apiMode.itemName)) {
+    const groupName = isLegacyCompletionPreset(apiMode.itemName)
+      ? 'gptApiModelKeys'
+      : getCanonicalModelKeyGroupName(apiMode.itemName, apiMode.groupName)
+    return { ...apiMode, groupName, itemName: 'custom' }
+  }
 
   const canonicalItemName = canonicalizeModelKey(apiMode.itemName)
   const canonicalGroupName = getCanonicalModelKeyGroupName(canonicalItemName, apiMode.groupName)
@@ -113,6 +175,54 @@ export function canonicalizeApiMode(apiMode) {
     itemName: canonicalItemName,
     groupName: canonicalGroupName,
   }
+}
+
+// Compare the effective credentials after provider migration, but use the
+// original keys to distinguish a collision from intentional duplicate rows.
+export function canonicalizeApiModes(modes, originals = modes) {
+  const migrated = modes.map(canonicalizeApiMode)
+  const occurrences = new Map()
+  const occupied = new Map()
+  const duplicates = new Set()
+
+  // Assign active rows first, then fill remaining slots with disabled copies.
+  // Filter the original list afterwards so surviving rows never move.
+  for (const active of [true, false]) {
+    migrated.forEach((mode, index) => {
+      if (!mode || (mode.active !== false) !== active) return
+      const identity = JSON.stringify([
+        mode.groupName,
+        mode.itemName,
+        Boolean(mode.isCustom),
+        mode.customName || '',
+        mode.customUrl || '',
+        mode.providerId || '',
+        mode.apiKey || '',
+      ])
+      // Pair the nth occurrence of each old key with the nth occurrence of
+      // its replacement. Repeated copies of one key keep independent toggles.
+      const source = JSON.stringify([identity, originals[index]?.itemName])
+      const occurrence = occurrences.get(source) || 0
+      occurrences.set(source, occurrence + 1)
+      const slot = JSON.stringify([identity, occurrence])
+      if (!occupied.has(slot)) {
+        occupied.set(slot, index)
+        return
+      }
+      duplicates.add(index)
+      // Old sessions may still identify this account by a previous provider ID.
+      if (Array.isArray(mode.legacyProviderIds) && mode.legacyProviderIds.length) {
+        const owner = occupied.get(slot)
+        const row = migrated[owner]
+        const aliases = Array.isArray(row.legacyProviderIds) ? row.legacyProviderIds : []
+        migrated[owner] = {
+          ...row,
+          legacyProviderIds: [...new Set([...aliases, ...mode.legacyProviderIds])],
+        }
+      }
+    })
+  }
+  return migrated.filter((_, index) => !duplicates.has(index))
 }
 
 export function canonicalizeModelKeyArray(modelKeys) {
@@ -146,9 +256,19 @@ export function canonicalizeSessionModelFields(session) {
     return session
   }
 
+  const presetChanged = canonicalApiMode
+    ? canonicalApiMode.itemName !== session.apiMode?.itemName
+    : canonicalModelName !== session.modelName &&
+      Object.hasOwn(LEGACY_MODEL_KEY_MIGRATIONS, session.modelName)
   return {
     ...session,
     modelName: canonicalModelName,
     apiMode: canonicalApiMode,
+    ...(!canonicalApiMode?.isCustom &&
+    !Object.hasOwn(customGroupPresets, canonicalApiMode?.groupName) &&
+    presetChanged &&
+    session.aiName
+      ? { aiName: '' }
+      : {}),
   }
 }

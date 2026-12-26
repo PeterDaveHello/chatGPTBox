@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import Browser from 'webextension-polyfill'
+import { canonicalizeModelKey } from '../../../src/config/model-key-migrations.mjs'
 import { defaultApiModeIds, defaultConfig, getUserConfig } from '../../../src/config/index.mjs'
 import {
   importDataIntoStorage,
@@ -113,7 +114,7 @@ test('prepareImportData preserves imported builtin provider ID migration markers
   assert.deepEqual(keysToRemove, [])
 })
 
-test('prepareImportData migrates legacy model keys in imported config and sessions', () => {
+test('prepareImportData migrates selections and defers row migration to getUserConfig', async () => {
   const { normalizedData, keysToRemove } = prepareImportData({
     modelName: 'chatgptFree4o',
     activeApiModes: ['chatgptFree4o', 'chatgptFree4oMini', 'moonshot_k2'],
@@ -158,12 +159,18 @@ test('prepareImportData migrates legacy model keys in imported config and sessio
     ],
   })
 
-  assert.equal(normalizedData.modelName, 'chatgptFree4oMini')
-  assert.deepEqual(normalizedData.activeApiModes, ['chatgptFree4oMini', 'moonshot_k2_5'])
+  const chatModel = canonicalizeModelKey('chatgptFree4o')
+  assert.equal(normalizedData.modelName, chatModel)
+  assert.deepEqual(normalizedData.activeApiModes, [chatModel, canonicalizeModelKey('moonshot_k2')])
   assert.equal(normalizedData.knownApiModeDefaultIds, null)
   assert.equal(normalizedData.apiMode.itemName, 'openRouter_deepseek_v4_flash')
-  assert.equal(normalizedData.customApiModes[0].groupName, 'aimlModelKeys')
-  assert.equal(normalizedData.customApiModes[0].itemName, 'aiml_openai_gpt_5_5')
+  globalThis.__TEST_BROWSER_SHIM__.replaceStorage(normalizedData)
+  const config = await getUserConfig()
+  assert.ok(
+    config.customApiModes.some(
+      (mode) => mode.groupName === 'aimlModelKeys' && mode.itemName === 'aiml_openai_gpt_5_5',
+    ),
+  )
   assert.equal(normalizedData.sessions[0].modelName, 'claudeSonnet46Api')
   assert.equal(normalizedData.sessions[0].apiMode.itemName, 'claudeSonnet46Api')
   assert.deepEqual(normalizedData.sessions[0].conversationRecords, [
@@ -192,7 +199,7 @@ test('prepareImportData canonicalizes a stored API mode default baseline', () =>
     knownApiModeDefaultIds: [null, ' chatgptFree4o ', 'chatgptFree4oMini'],
   })
 
-  assert.deepEqual(normalizedData.knownApiModeDefaultIds, ['chatgptFree4oMini'])
+  assert.deepEqual(normalizedData.knownApiModeDefaultIds, ['chatgptFree35'])
 })
 
 test('importDataIntoStorage writes normalized data before removing legacy keys', async () => {
@@ -493,4 +500,24 @@ test('restoring an old backup cannot reopen a superseded remote revision', async
   await assert.rejects(guard.begin(old, old), /previous Gemini request/)
   const next = await guard.begin(current, current)
   await next.release({ safe: true })
+})
+
+test('import reconciles retired rows after removing redundant provider IDs', async () => {
+  globalThis.__TEST_BROWSER_SHIM__.clearStorage()
+  const groupName = 'deepSeekApiModelKeys'
+  await importDataIntoStorage(Browser.storage.local, {
+    configSchemaVersion: 2,
+    knownApiModeDefaultIds: defaultApiModeIds,
+    activeApiModes: [],
+    customApiModes: [
+      { groupName, itemName: 'deepseek_chat', providerId: 'deepseek', active: true },
+      { groupName, itemName: 'deepseek_reasoner', active: true },
+    ],
+  })
+  const config = await getUserConfig()
+  assert.deepEqual(
+    config.customApiModes.map((row) => row.itemName),
+    ['deepseek_v4_flash'],
+  )
+  assert.deepEqual((await getUserConfig()).customApiModes, config.customApiModes)
 })

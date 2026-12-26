@@ -429,9 +429,12 @@ export function ApiModes({ config, updateConfig }) {
     closeProviderEditor()
   }
 
+  const missingCustomModelName =
+    ModelGroups[editingApiMode.groupName]?.value.length === 0 && !editingApiMode.customName?.trim()
+
   const onSaveEditing = async (event) => {
     event.preventDefault()
-    if (!editingBaselineRef.current || savingEditorRef.current) return
+    if (missingCustomModelName || !editingBaselineRef.current || savingEditorRef.current) return
     let nextApiMode = { ...editingApiMode }
     const previousProviderId =
       editingIndex === -1
@@ -526,7 +529,9 @@ export function ApiModes({ config, updateConfig }) {
         >
           {t('Cancel')}
         </button>
-        <button onClick={onSaveEditing}>{t('Save')}</button>
+        <button onClick={onSaveEditing} disabled={missingCustomModelName}>
+          {t('Save')}
+        </button>
       </div>
       <div style={{ display: 'flex', gap: '4px', alignItems: 'center', whiteSpace: 'nowrap' }}>
         {t('Type')}
@@ -537,7 +542,8 @@ export function ApiModes({ config, updateConfig }) {
             setGeminiPresetValidation('')
             let itemName = ModelGroups[groupName].value[0]
             let isCustom =
-              editingApiMode.itemName === 'custom' && !AlwaysCustomGroups.includes(groupName)
+              !itemName ||
+              (editingApiMode.itemName === 'custom' && !AlwaysCustomGroups.includes(groupName))
             let nextApiMode = { ...editingApiMode, groupName }
             if (groupName === GEMINI_WEB_GROUP) {
               nextApiMode = withGeminiWebPreset(nextApiMode, 'flash', false, t('Extended thinking'))
@@ -825,6 +831,9 @@ export function ApiModes({ config, updateConfig }) {
                     const editingMode = {
                       ...defaultApiMode,
                       ...apiMode,
+                      ...(ModelGroups[apiMode.groupName]?.value.length === 0
+                        ? { itemName: 'custom', isCustom: true }
+                        : {}),
                       providerId,
                     }
                     const resolvedGeminiPreset =

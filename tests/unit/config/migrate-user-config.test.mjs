@@ -4,6 +4,7 @@ import Browser from 'webextension-polyfill'
 import { defaultApiModeIds, getUserConfig } from '../../../src/config/index.mjs'
 import {
   getApiModesFromConfig,
+  isApiModeSelected,
   modelNameToApiMode,
 } from '../../../src/utils/model-name-convert.mjs'
 import { resolveOpenAICompatibleRequest } from '../../../src/services/apis/provider-registry.mjs'
@@ -95,13 +96,13 @@ test('getUserConfig migrates legacy model keys in selected config fields', async
   const config = await getUserConfig()
   const storage = globalThis.__TEST_BROWSER_SHIM__.getStorage()
 
-  assert.equal(config.modelName, 'chatgptFree4oMini')
-  assert.equal(storage.modelName, 'chatgptFree4oMini')
+  assert.equal(config.modelName, 'chatgptFree35')
+  assert.equal(storage.modelName, 'chatgptFree35')
   assert.deepEqual(config.activeApiModes, [])
   assert.deepEqual(
     config.customApiModes.map((apiMode) => apiMode.itemName),
     [
-      'chatgptFree4oMini',
+      'chatgptFree35',
       'claudeSonnet46Api',
       'moonshot_k2_5',
       'openRouter_deepseek_v4_flash',
@@ -1631,7 +1632,7 @@ test('getUserConfig canonicalizes legacy ids while preserving the cumulative bas
   const config = await getUserConfig()
 
   assert.equal(config.knownApiModeDefaultIds.includes('chatgptFree4o'), false)
-  assert.equal(config.knownApiModeDefaultIds.includes('chatgptFree4oMini'), true)
+  assert.equal(config.knownApiModeDefaultIds.includes('chatgptFree35'), true)
   assert.deepEqual(config.customApiModes, [])
 })
 
@@ -2059,4 +2060,114 @@ test('getUserConfig normalizes providerSecrets when legacy data is not a plain o
   const storage = globalThis.__TEST_BROWSER_SHIM__.getStorage()
 
   assert.deepEqual(storage.providerSecrets, {})
+})
+
+test('selected custom completions match migrated active model strings', async () => {
+  const modelName = 'gptApiInstruct-local-instruct-v2'
+  globalThis.__TEST_BROWSER_SHIM__.replaceStorage({
+    modelName,
+    activeApiModes: [modelName],
+    apiMode: {
+      groupName: 'gptApiModelKeys',
+      itemName: 'gptApiInstruct',
+      isCustom: true,
+      customName: 'local-instruct-v2',
+    },
+  })
+  const config = await getUserConfig()
+  const rows = getApiModesFromConfig(config, true)
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].itemName, 'custom')
+  assert.equal(isApiModeSelected(rows[0], config), true)
+})
+
+test('preset rows merge after an inline key becomes an inherited provider key', async () => {
+  const groupName = 'chatgptApiModelKeys'
+  globalThis.__TEST_BROWSER_SHIM__.replaceStorage({
+    configSchemaVersion: 2,
+    knownApiModeDefaultIds: defaultApiModeIds,
+    activeApiModes: [],
+    providerSecrets: { openai: 'same' },
+    customApiModes: [
+      { groupName, itemName: 'chatgptApi5Latest', apiKey: 'same', active: false },
+      { groupName, itemName: 'chatgptApi5_2Latest', active: true },
+    ],
+  })
+  for (let i = 0; i < 2; i++) {
+    const config = await getUserConfig()
+    assert.equal(config.customApiModes.length, 1)
+    assert.equal(config.customApiModes[0].itemName, 'chatgptApiChatLatest')
+    assert.equal(config.customApiModes[0].active, true)
+    assert.equal(config.providerSecrets.openai, 'same')
+  }
+})
+
+test('old group-as-item selections still match custom model strings', async () => {
+  const groupName = 'chatgptApiModelKeys'
+  globalThis.__TEST_BROWSER_SHIM__.replaceStorage({
+    activeApiModes: ['chatgptApiModelKeys-local-v2'],
+    apiMode: { groupName, itemName: groupName, isCustom: true, customName: 'local-v2' },
+  })
+  const config = await getUserConfig()
+  const rows = getApiModesFromConfig(config, true)
+  assert.equal(rows.length, 1)
+  assert.equal(isApiModeSelected(rows[0], config), true)
+})
+
+test('existing duplicate rows keep their order and independent toggles', async () => {
+  const mini = modelNameToApiMode('chatgptApi4oMini')
+  const rows = [{ ...mini, active: false }, modelNameToApiMode('claudeSonnet46Api'), mini]
+  globalThis.__TEST_BROWSER_SHIM__.replaceStorage({
+    configSchemaVersion: 2,
+    knownApiModeDefaultIds: defaultApiModeIds,
+    activeApiModes: [],
+    customApiModes: rows,
+  })
+  assert.deepEqual((await getUserConfig()).customApiModes, rows)
+})
+
+test('one-to-one preset renames preserve duplicate order and toggles', async () => {
+  const old = { ...modelNameToApiMode('chatgptApi5_6Sol'), itemName: 'chatgptApi5' }
+  const rows = [{ ...old, active: false }, modelNameToApiMode('claudeSonnet46Api'), old]
+  globalThis.__TEST_BROWSER_SHIM__.replaceStorage({
+    configSchemaVersion: 2,
+    knownApiModeDefaultIds: defaultApiModeIds,
+    activeApiModes: [],
+    customApiModes: rows,
+  })
+  const config = await getUserConfig()
+  assert.deepEqual(
+    config.customApiModes.map((row) => [row.itemName, row.active]),
+    [
+      ['chatgptApi5_6Sol', false],
+      ['claudeSonnet46Api', true],
+      ['chatgptApi5_6Sol', true],
+    ],
+  )
+})
+
+test('an active alias matches the enabled copy without replacing a disabled copy', async () => {
+  const current = modelNameToApiMode('chatgptApi5_6Sol')
+  const old = { ...current, itemName: 'chatgptApi5' }
+  const disabled = { ...current, active: false }
+  for (const rows of [
+    [disabled, current, old],
+    [{ ...old, active: false }, old, current],
+  ]) {
+    globalThis.__TEST_BROWSER_SHIM__.replaceStorage({
+      configSchemaVersion: 2,
+      knownApiModeDefaultIds: defaultApiModeIds,
+      activeApiModes: [],
+      apiMode: old,
+      modelName: old.itemName,
+      customApiModes: rows,
+    })
+    const config = await getUserConfig()
+    assert.deepEqual(config.customApiModes, [disabled, current])
+    assert.equal(
+      getApiModesFromConfig(config, true).filter((mode) => isApiModeSelected(mode, config)).length,
+      1,
+    )
+    assert.deepEqual((await getUserConfig()).customApiModes, config.customApiModes)
+  }
 })

@@ -143,9 +143,8 @@ export function prepareImportData(data) {
   if (Object.hasOwn(normalizedData, 'apiMode')) {
     normalizedData.apiMode = canonicalizeApiMode(normalizedData.apiMode)
   }
-  if (Array.isArray(normalizedData.customApiModes)) {
-    normalizedData.customApiModes = normalizedData.customApiModes.map(canonicalizeApiMode)
-  }
+  // Preserve the original row keys until getUserConfig normalizes credentials.
+  // Only then can it tell which customApiModes became identical during migration.
   if (Array.isArray(normalizedData.activeApiModes)) {
     normalizedData.activeApiModes = canonicalizeModelKeyArray(normalizedData.activeApiModes)
   }

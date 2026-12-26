@@ -38,7 +38,7 @@ const adapters = [
   },
   {
     name: 'deepseek-api',
-    apiMode: { groupName: 'deepSeekApiModelKeys', itemName: 'deepseek_chat' },
+    apiMode: { groupName: 'deepSeekApiModelKeys', itemName: 'deepseek_v4_flash' },
     providerId: 'deepseek',
     expectedBaseUrl: 'https://api.deepseek.com',
     expectedApiKey: 'ds-key',

@@ -103,7 +103,10 @@ export function modelNameToApiMode(modelName) {
     if (isCustom) customName = modelNameToCustomPart(modelName)
     return {
       groupName,
-      itemName: presetPart,
+      itemName:
+        isCustom && presetPart === groupName && !AlwaysCustomGroups.includes(groupName)
+          ? 'custom'
+          : presetPart,
       isCustom,
       customName,
       customUrl: '',
@@ -119,7 +122,13 @@ export function normalizeApiMode(apiMode) {
   return {
     ...apiMode,
     groupName: apiMode.groupName || '',
-    itemName: apiMode.itemName || '',
+    itemName:
+      apiMode.isCustom &&
+      apiMode.groupName &&
+      apiMode.itemName === apiMode.groupName &&
+      !AlwaysCustomGroups.includes(apiMode.groupName)
+        ? 'custom'
+        : apiMode.itemName || '',
     isCustom: Boolean(apiMode.isCustom),
     customName: typeof apiMode.customName === 'string' ? apiMode.customName : '',
     customUrl: apiMode.customUrl || '',

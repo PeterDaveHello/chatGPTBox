@@ -779,7 +779,6 @@ test('modelNameToDesc returns desc for a known model name without t function', (
 })
 
 test('modelNameToDesc returns desc for stable GPT API presets', () => {
-  assert.equal(modelNameToDesc('chatgptApi5'), 'OpenAI (GPT-5)')
   assert.equal(modelNameToDesc('chatgptApi5_1'), 'OpenAI (GPT-5.1)')
   assert.equal(modelNameToDesc('chatgptApi5_2'), 'OpenAI (GPT-5.2)')
   assert.equal(modelNameToDesc('chatgptApi5_4'), 'OpenAI (GPT-5.4)')
@@ -934,10 +933,6 @@ test('modelNameToValue returns value for known model', () => {
 
 test('modelNameToValue returns endpoint for latest chatgptApi models', () => {
   assert.equal(modelNameToValue('chatgptApiChatLatest'), 'chat-latest')
-  assert.equal(modelNameToValue('chatgptApi5Latest'), 'gpt-5-chat-latest')
-  assert.equal(modelNameToValue('chatgptApi5_1Latest'), 'gpt-5.1-chat-latest')
-  assert.equal(modelNameToValue('chatgptApi5_2Latest'), 'gpt-5.2-chat-latest')
-  assert.equal(modelNameToValue('chatgptApi5_3Latest'), 'gpt-5.3-chat-latest')
 })
 
 test('modelNameToValue returns custom part for unknown model', () => {
