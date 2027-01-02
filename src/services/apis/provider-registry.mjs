@@ -766,6 +766,14 @@ export function resolveOpenAICompatibleRequest(config, session) {
         ).values(),
       )
       if (providerIdCandidates.length === 1 && providerIdCandidates[0].enabled !== false) {
+        // A legacy ID alone cannot override an explicit account in an archived chat.
+        const savedKey = toStringOrEmpty(session.apiMode.apiKey).trim()
+        if (
+          !matchedByNormalizedProviderId.length &&
+          savedKey &&
+          savedKey !== getConfiguredProviderSecret(config, providerIdCandidates[0].id)
+        )
+          return null
         provider = providerIdCandidates[0]
         resolvedProviderId = provider.id
       }
@@ -877,6 +885,7 @@ export function resolveOpenAICompatibleRequest(config, session) {
         ? getProviderById(config, normalizedProviderId)
         : null
       const canRecoverByLegacyCustomUrl =
+        !providerIdCandidates.length &&
         resolveEndpointTypeForSession(session) === 'chat' &&
         toStringOrEmpty(session?.apiMode?.customUrl).trim() &&
         !hasDisabledCustomProviderMatch &&

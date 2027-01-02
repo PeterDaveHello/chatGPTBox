@@ -32,6 +32,166 @@ beforeEach(() => {
   globalThis.__TEST_BROWSER_SHIM__.clearStorage()
 })
 
+test('new model providers skip IDs referenced by settings and saved chats', async (t) => {
+  const get = t.mock.method(Browser.storage.local, 'get')
+  const sessions = [{ apiMode: createCustomApiMode({ providerId: 'Team_4' }) }]
+  globalThis.__TEST_BROWSER_SHIM__.replaceStorage({
+    customOpenAIProviders: [{ id: 'proxy', sourceProviderId: 'team-7' }],
+    customApiModes: [
+      createCustomApiMode({ customName: 'Team', customUrl: 'https://new.example/chat' }),
+      createCustomApiMode({
+        providerId: 'team',
+        sourceProviderId: 'team-5',
+        legacyProviderIds: ['team-6'],
+      }),
+    ],
+    apiMode: createCustomApiMode({ providerId: 'team-2' }),
+    providerSecrets: { 'team-3': 'existing-key', 'team-8': '' },
+    sessions: structuredClone(sessions),
+  })
+
+  const config = await getUserConfig()
+  const team = config.customApiModes.find((mode) => mode.customName === 'Team')
+  assert.equal(team.providerId, 'team-9')
+  assert.equal(config.providerSecrets['team-3'], 'existing-key')
+  assert.equal(config.providerSecrets['team-8'], '')
+  assert.equal(resolveOpenAICompatibleRequest(config, { apiMode: team }).apiKey, '')
+  assert.deepEqual(globalThis.__TEST_BROWSER_SHIM__.getStorage().sessions, sessions)
+  get.mock.resetCalls()
+  assert.deepEqual((await getUserConfig()).customOpenAIProviders, config.customOpenAIProviders)
+  assert.ok(get.mock.callCount() > 0)
+  assert.ok(get.mock.calls.every(({ arguments: [keys] }) => !keys.includes('sessions')))
+})
+
+test('selected URL models and key splits leave existing provider IDs alone', async () => {
+  const apiMode = createCustomApiMode({
+    customName: 'Team',
+    customUrl: 'https://new.example/chat',
+    apiKey: 'new-key',
+  })
+  for (const selected of [apiMode, { ...apiMode, providerId: 'proxy', customUrl: '' }]) {
+    globalThis.__TEST_BROWSER_SHIM__.replaceStorage({
+      apiMode: selected,
+      customOpenAIProviders: [{ id: 'proxy', chatCompletionsUrl: apiMode.customUrl }],
+      providerSecrets: { proxy: 'original-key', team: 'reserved-key' },
+    })
+    const config = await getUserConfig()
+    assert.deepEqual(
+      config.customOpenAIProviders.map((p) => p.id),
+      ['proxy', 'team-2'],
+    )
+    assert.equal(config.apiMode.providerId, 'team-2')
+    assert.equal(config.providerSecrets.team, 'reserved-key')
+    assert.equal(config.providerSecrets['team-2'], 'new-key')
+    assert.equal(config.providerSecrets.proxy, 'original-key')
+  }
+})
+
+test('skipping a cleared slot keeps a keyless URL model keyless', async () => {
+  const apiMode = createCustomApiMode({ customName: 'Team', customUrl: 'https://new.example/chat' })
+  globalThis.__TEST_BROWSER_SHIM__.replaceStorage({
+    apiMode,
+    customModelApiUrl: 'https://default.example/chat',
+    providerSecrets: { team: '', 'legacy-custom-default': 'default-key' },
+  })
+  for (const config of [await getUserConfig(), await getUserConfig()]) {
+    const request = resolveOpenAICompatibleRequest(config, { apiMode: config.apiMode })
+    assert.equal(request.requestUrl, apiMode.customUrl)
+    assert.equal(request.apiKey, '')
+  }
+})
+
+test('a displaced model keeps its own key and URL at a shared endpoint', async () => {
+  const customUrl = 'https://shared.example/chat'
+  const team = createCustomApiMode({ customName: 'Team', customUrl, apiKey: 'first' })
+  const backup = createCustomApiMode({
+    customName: 'Backup',
+    customUrl,
+    providerId: 'team',
+    apiKey: 'second',
+  })
+  for (const [customApiModes, providerSecrets] of [
+    [[team, backup], {}],
+    [[backup, team], {}],
+    [[team, backup], { team: 'first' }],
+  ]) {
+    globalThis.__TEST_BROWSER_SHIM__.replaceStorage({
+      customApiModes,
+      providerSecrets,
+    })
+    const config = await getUserConfig()
+    const requests = config.customApiModes
+      .filter((mode) => mode.groupName === 'customApiModelKeys')
+      .map((apiMode) => resolveOpenAICompatibleRequest(config, { apiMode }))
+    assert.deepEqual(
+      requests.map(({ requestUrl, apiKey }) => [requestUrl, apiKey]),
+      customApiModes.map(({ customUrl, apiKey }) => [customUrl, apiKey]),
+    )
+  }
+})
+
+test('an archived account cannot switch keys through a displaced ID', async () => {
+  const customUrl = 'https://shared.example/chat'
+  const team = createCustomApiMode({ customName: 'Team', customUrl, apiKey: 'A' })
+  const backup = { ...team, customName: 'Backup', providerId: 'team', apiKey: 'B' }
+  const chat = { apiMode: { ...team, providerId: 'team' } }
+  globalThis.__TEST_BROWSER_SHIM__.replaceStorage({
+    customApiModes: [team, backup],
+    providerSecrets: { team: 'A' },
+    sessions: [chat],
+  })
+  const config = await getUserConfig()
+  assert.equal(resolveOpenAICompatibleRequest(config, chat), null)
+  assert.equal(resolveOpenAICompatibleRequest(config, { apiMode: backup }).apiKey, 'B')
+})
+
+test('a displaced selection cannot borrow another provider or the default host', async () => {
+  const customUrl = 'https://other.example/chat'
+  const team = createCustomApiMode({
+    customName: 'Team',
+    customUrl: 'https://team.example/chat',
+    apiKey: 'A',
+  })
+  for (const url of [customUrl, '']) {
+    globalThis.__TEST_BROWSER_SHIM__.replaceStorage({
+      customApiModes: [team],
+      customOpenAIProviders: [{ id: 'public', chatCompletionsUrl: customUrl }],
+      apiMode: createCustomApiMode({ providerId: 'team', customUrl: url, apiKey: 'B' }),
+      providerSecrets: { team: 'A' },
+    })
+    const config = await getUserConfig()
+    const request = resolveOpenAICompatibleRequest(config, { apiMode: config.apiMode })
+    assert.deepEqual(config.apiMode.legacyProviderIds, ['team'])
+    assert.equal(config.providerSecrets.public, undefined)
+    assert.equal(request, null)
+    const chat = createCustomApiMode({ customName: 'Chat', customUrl })
+    assert.equal(resolveOpenAICompatibleRequest(config, { apiMode: chat }).providerId, 'public')
+    assert.equal(
+      resolveOpenAICompatibleRequest(config, { apiMode: { ...chat, providerId: 'team' } }),
+      null,
+    )
+  }
+})
+
+test('a chat saved after a failed migration write can recover by URL on retry', async (t) => {
+  const team = createCustomApiMode({ customName: 'Team', customUrl: 'https://a.example/chat' })
+  const apiMode = { ...team, customUrl: 'https://b.example/chat' }
+  globalThis.__TEST_BROWSER_SHIM__.replaceStorage({ customApiModes: [team], apiMode })
+  t.mock.method(
+    Browser.storage.local,
+    'set',
+    async () => {
+      throw new Error('write failed')
+    },
+    { times: 1 },
+  )
+  const session = { apiMode: (await getUserConfig()).apiMode }
+  await Browser.storage.local.set({ sessions: [session] })
+  const config = await getUserConfig()
+  assert.notEqual(config.apiMode.providerId, session.apiMode.providerId)
+  assert.equal(resolveOpenAICompatibleRequest(config, session).requestUrl, apiMode.customUrl)
+})
+
 test('getUserConfig promotes legacy customUrl into custom provider and migrates legacy custom key', async () => {
   const customUrl = 'https://proxy.example.com/v1/chat/completions'
   globalThis.__TEST_BROWSER_SHIM__.replaceStorage({

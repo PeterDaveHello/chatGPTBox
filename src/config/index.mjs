@@ -1301,8 +1301,11 @@ function ensureLeadingSlash(value, fallback = '') {
   return normalized.startsWith('/') ? normalized : `/${normalized}`
 }
 
-function getProviderChatCompletionsUrlForCompare(provider) {
-  const directUrl = normalizeEndpointUrlForCompare(provider?.chatCompletionsUrl)
+function getProviderChatCompletionsUrlForCompare(
+  provider,
+  normalize = normalizeEndpointUrlForCompare,
+) {
+  const directUrl = normalize(provider?.chatCompletionsUrl)
   if (directUrl) return directUrl
 
   let baseUrl = normalizeEndpointUrlForCompare(provider?.baseUrl)
@@ -1314,7 +1317,7 @@ function getProviderChatCompletionsUrlForCompare(provider) {
   if (!normalizeText(provider?.completionsUrl) && usesDefaultV1Paths) {
     baseUrl = baseUrl.replace(/\/v1$/i, '')
   }
-  return normalizeEndpointUrlForCompare(`${baseUrl}/${path.replace(/^\/+/, '')}`)
+  return normalize(`${baseUrl}/${path.replace(/^\/+/, '')}`)
 }
 
 function isPlainObject(value) {
@@ -1420,7 +1423,7 @@ function normalizeCustomProviderForStorage(provider, index, providerIdSet) {
   }
 }
 
-function migrateUserConfig(options) {
+function migrateUserConfig(options, sessions, proposal) {
   const migrated = { ...options }
   let dirty = false
   const storageKeysToRemove = []
@@ -1793,6 +1796,25 @@ function migrateUserConfig(options) {
     : []
   if (!Array.isArray(migrated.customApiModes)) dirty = true
 
+  const savedSlots = new Set(Object.keys(providerSecrets).map(normalizeProviderId))
+  const provisionalUrls = new Map()
+  // A missing provider can still have live references. Reserve them before any
+  // model claims a name, including models earlier in the list.
+  if (sessions !== undefined) {
+    const reserve = (mode) => {
+      if (mode?.providerId) providerIdSet.add(normalizeProviderId(mode.providerId))
+      if (mode?.sourceProviderId) providerIdSet.add(normalizeProviderId(mode.sourceProviderId))
+      for (const id of getLegacyProviderIds(mode?.legacyProviderIds)) providerIdSet.add(id)
+    }
+    for (const id of savedSlots) providerIdSet.add(id)
+    customOpenAIProviders.forEach(reserve)
+    customApiModes.forEach(reserve)
+    reserve(migrated.apiMode)
+    if (Array.isArray(sessions)) {
+      for (const session of sessions) reserve(session?.apiMode)
+    }
+  }
+
   let customProviderCounter = customOpenAIProviders.length
   let customApiModesDirty =
     Array.isArray(migrated.customApiModes) &&
@@ -1819,9 +1841,25 @@ function migrateUserConfig(options) {
     dirty = true
     return true
   }
-  const queueLegacyCustomUrlProviderSecretBackfill = (providerId) => {
+  const isolatedIds = new Map()
+  const skipBackfill = new Map()
+  const canReuseProvider = (id, signature) => {
+    const slot = proposal?.skipBackfill.get(signature)
+    // Preserve sharing between rows that skipped the same saved slot.
+    if (slot && proposal.urls.has(slot)) return isolatedIds.get(id) === slot
+    return !isolatedIds.has(id)
+  }
+  const queueLegacyCustomUrlProviderSecretBackfill = (providerId, signature) => {
     const normalizedProviderId = normalizeText(providerId)
-    if (!normalizedProviderId || hasOwnProviderSecret(normalizedProviderId)) return
+    if (!normalizedProviderId) return
+    // Moving off a saved credential slot must not enable default key backfill.
+    if (savedSlots.has(normalizedProviderId)) skipBackfill.set(signature, normalizedProviderId)
+    if (hasOwnProviderSecret(normalizedProviderId)) return
+    if (proposal?.skipBackfill.has(signature)) {
+      providerSecrets[normalizedProviderId] = ''
+      isolatedIds.set(normalizedProviderId, proposal.skipBackfill.get(signature))
+      return
+    }
     if (!backfillLegacyCustomUrlProviderSecret(normalizedProviderId)) {
       pendingLegacyCustomUrlProviderSecretBackfillIds.add(normalizedProviderId)
     }
@@ -1859,7 +1897,7 @@ function migrateUserConfig(options) {
     }
     return !providerSecret
   }
-  const materializeCustomProviderForMode = (targetProviderId, preferredName) => {
+  const materializeCustomProviderForMode = (targetProviderId, preferredName, binding) => {
     customProviderCounter += 1
     const sourceProvider = customOpenAIProviders.find((item) => item.id === targetProviderId)
     const providerName =
@@ -1894,10 +1932,11 @@ function migrateUserConfig(options) {
           baseUrl: '',
           chatCompletionsPath: '/v1/chat/completions',
           completionsPath: '/v1/completions',
-          chatCompletionsUrl:
-            normalizeText(migrated.customModelApiUrl) || defaultConfig.customModelApiUrl,
+          chatCompletionsUrl: binding
+            ? binding.url
+            : normalizeText(migrated.customModelApiUrl) || defaultConfig.customModelApiUrl,
           completionsUrl: '',
-          enabled: true,
+          enabled: binding ? binding.enabled : true,
           allowLegacyResponseField: true,
           ...(legacyProviderIds.length > 0 ? { legacyProviderIds } : {}),
         }
@@ -1905,6 +1944,48 @@ function migrateUserConfig(options) {
     customProvidersDirty = true
     dirty = true
     return providerId
+  }
+  const bindingUrl = (url) =>
+    /[?#]/.test(url) ? normalizeText(url) : normalizeEndpointUrlForCompare(url)
+  // A displaced binding must not share an unrelated provider just because the
+  // URL matches. Only the mode's own URL and inline key establish an account.
+  const isolateDisplacedMode = (mode) => {
+    if (!proposal?.urls.has(mode.providerId)) return false
+    if (customOpenAIProviders.some((provider) => provider.id === mode.providerId)) return false
+    const url = normalizeText(mode.customUrl)
+    const key = normalizeText(mode.apiKey)
+    if (!url && !key && !savedSlots.has(mode.providerId)) return false
+    // A conflicting endpoint is not evidence of account ownership. Keep the
+    // old ID blocked without registering a URL that shadows another account.
+    const enabled = Boolean(
+      url &&
+        bindingUrl(url) === proposal.urls.get(mode.providerId) &&
+        (key || !normalizeText(providerSecrets[mode.providerId])),
+    )
+    // Keep one legacy candidate per account so the resolver can distinguish
+    // different keys, without duplicate aliases for the same account.
+    const existing =
+      enabled &&
+      customOpenAIProviders.find(
+        (provider) =>
+          isolatedIds.has(provider.id) &&
+          provider.enabled &&
+          provider.legacyProviderIds?.includes(mode.providerId) &&
+          providerSecrets[provider.id] === key,
+      )
+    const id =
+      existing?.id ||
+      materializeCustomProviderForMode(mode.providerId, mode.customName, {
+        url: enabled ? url : '',
+        enabled,
+      })
+    isolatedIds.set(id, null)
+    providerSecrets[id] = key
+    const previousId = mode.providerId
+    mode.providerId = id
+    addLegacyProviderId(mode, previousId)
+    mode.apiKey = ''
+    return true
   }
   const promoteCustomModeApiKeyToProvider = (apiMode, apiModeKey) => {
     const targetProviderId = normalizeProviderId(apiMode.providerId) || 'legacy-custom-default'
@@ -1974,12 +2055,14 @@ function migrateUserConfig(options) {
       customApiModesDirty = true
     }
 
+    if (isolateDisplacedMode(apiMode)) customApiModesDirty = true
     if (!normalizeText(apiMode.providerId)) {
       const customUrl = normalizeText(apiMode.customUrl)
       const normalizedCustomUrl = normalizeEndpointUrlForCompare(customUrl)
       if (customUrl) {
         const apiModeKeyForMatch = normalizeText(apiMode.apiKey)
         let provider = customOpenAIProviders.find((item) => {
+          if (!canReuseProvider(item.id, originalCustomModeSignature)) return false
           if (normalizeEndpointUrlForCompare(item.chatCompletionsUrl) !== normalizedCustomUrl)
             return false
           const existingSecret = normalizeText(providerSecrets[item.id])
@@ -2007,6 +2090,7 @@ function migrateUserConfig(options) {
         }
         apiMode.providerId = provider.id
         if (normalizeText(apiMode.customUrl)) {
+          provisionalUrls.set(provider.id, customUrl)
           apiMode.customUrl = ''
         }
         providerIdAssignedFromLegacyCustomUrl = true
@@ -2034,7 +2118,7 @@ function migrateUserConfig(options) {
         }
       }
     } else if (providerIdAssignedFromLegacyCustomUrl) {
-      queueLegacyCustomUrlProviderSecretBackfill(apiMode.providerId)
+      queueLegacyCustomUrlProviderSecretBackfill(apiMode.providerId, originalCustomModeSignature)
     }
 
     migratedCustomModeProviderIds.set(
@@ -2125,12 +2209,14 @@ function migrateUserConfig(options) {
       }
     }
 
+    if (selectedIsCustom && isolateDisplacedMode(selectedApiMode)) selectedApiModeDirty = true
     if (selectedIsCustom && !normalizeText(selectedApiMode.providerId)) {
       const customUrl = normalizeText(selectedApiMode.customUrl)
       const normalizedCustomUrl = normalizeEndpointUrlForCompare(customUrl)
       if (customUrl) {
         const selectedApiModeKeyForMatch = normalizeText(selectedApiMode.apiKey)
         let provider = customOpenAIProviders.find((item) => {
+          if (!canReuseProvider(item.id, originalSelectedCustomModeSignature)) return false
           if (normalizeEndpointUrlForCompare(item.chatCompletionsUrl) !== normalizedCustomUrl)
             return false
           const existingSecret = normalizeText(providerSecrets[item.id])
@@ -2161,6 +2247,7 @@ function migrateUserConfig(options) {
         }
         selectedApiMode.providerId = provider.id
         if (normalizeText(selectedApiMode.customUrl)) {
+          provisionalUrls.set(provider.id, customUrl)
           selectedApiMode.customUrl = ''
           selectedApiModeDirty = true
         }
@@ -2182,7 +2269,10 @@ function migrateUserConfig(options) {
       !selectedApiModeKey &&
       selectedTargetProviderId
     ) {
-      queueLegacyCustomUrlProviderSecretBackfill(selectedTargetProviderId)
+      queueLegacyCustomUrlProviderSecretBackfill(
+        selectedTargetProviderId,
+        originalSelectedCustomModeSignature,
+      )
     }
     if (selectedApiModeKey) {
       const migratedProviderId = selectedIsCustom
@@ -2226,6 +2316,17 @@ function migrateUserConfig(options) {
       migrated.apiMode = selectedApiMode
       dirty = true
     }
+  }
+
+  if (customProvidersDirty && sessions === undefined) {
+    const added = customOpenAIProviders.slice(normalizedProviderResults.length)
+    const urls = new Map(
+      added.map((p) => [
+        p.id,
+        p.enabled ? getProviderChatCompletionsUrlForCompare(p, bindingUrl) : '',
+      ]),
+    )
+    return { proposal: { urls, skipBackfill } }
   }
 
   const currentDefaultIds = canonicalizeModelKeyArray([...defaultApiModeIds])
@@ -2349,7 +2450,7 @@ function migrateUserConfig(options) {
     }
   }
 
-  return { migrated, dirty, storageKeysToRemove }
+  return { migrated, dirty, storageKeysToRemove, provisionalUrls }
 }
 
 /**
@@ -2357,9 +2458,14 @@ function migrateUserConfig(options) {
  * @returns {Promise<UserConfig>}
  */
 export async function getUserConfig() {
+  return readUserConfig(false)
+}
+
+async function readUserConfig(includeSessions) {
   // Also fetch old keys for migration
-  const options = await Browser.storage.local.get([
+  const { sessions, ...options } = await Browser.storage.local.get([
     ...Object.keys(defaultConfig),
+    ...(includeSessions ? ['sessions'] : []),
     'claudeApiKey',
     'customClaudeApiUrl',
   ])
@@ -2394,7 +2500,14 @@ export async function getUserConfig() {
     }
   }
 
-  const { migrated, dirty, storageKeysToRemove } = migrateUserConfig(options)
+  // Only new model providers need history. Read it together with fresh settings
+  // before persisting any of the proposed IDs.
+  let migration = migrateUserConfig(options)
+  if (migration.proposal) {
+    if (!includeSessions) return readUserConfig(true)
+    migration = migrateUserConfig(options, sessions ?? [], migration.proposal)
+  }
+  const { migrated, dirty, storageKeysToRemove } = migration
   const hasStoredPreferredLanguage = Object.hasOwn(options, 'preferredLanguage')
   const hasStoredUserLanguage = Object.hasOwn(options, 'userLanguage')
   const userLanguage = getNavigatorLanguage()
@@ -2473,6 +2586,14 @@ export async function getUserConfig() {
         .set(payload)
         .then(() => true)
         .catch(() => false)
+    }
+    // A chat saved before the next attempt can reserve the provisional ID.
+    // Keep the original URL available for recovery until the write succeeds.
+    if (!payloadPersisted && migration.provisionalUrls.size) {
+      for (const mode of [...migrated.customApiModes, migrated.apiMode]) {
+        const url = migration.provisionalUrls.get(mode?.providerId)
+        if (url && !mode.customUrl) mode.customUrl = url
+      }
     }
     if (payloadPersisted && storageKeysToRemove.length > 0) {
       try {
